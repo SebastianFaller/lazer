@@ -40,6 +40,8 @@ Falcon, HEXL's native kernels). The RNG output, and hence proofs, are
 identical to the x86-64 build. The LaBRADOR backend (`liblabrador*.so`)
 needs AVX-512 and is only built on x86-64; everything else, including the
 LNP proofs, works on aarch64.
+Native aarch64 code for the hot spots (x86-64 builds are unchanged) is
+described in [docs/AARCH64.md](docs/AARCH64.md).
 
     sudo apt install build-essential cmake git unzip libgmp-dev libmpfr-dev \
                      python3-dev python3-cffi valgrind
