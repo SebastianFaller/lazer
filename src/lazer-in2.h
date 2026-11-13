@@ -79,6 +79,18 @@ extern struct debuginfo debug;
 #define _OS_LINUX
 #include <endian.h>
 
+#if defined(__ANDROID__)
+/* bionic (Android, e.g. Termux) has no explicit_bzero */
+#include <string.h>
+static inline void
+lazer_explicit_bzero (void *p, size_t n)
+{
+  memset (p, 0, n);
+  __asm__ __volatile__ ("" : : "r"(p) : "memory");
+}
+#define explicit_bzero lazer_explicit_bzero
+#endif
+
 #elif __APPLE__
 
 #include <TargetConditionals.h>
