@@ -313,6 +313,7 @@ LIBSOURCES = \
  src/aes256ctr.c \
  src/aes256ctr-amd64.c \
  src/aes-ct64.h \
+ src/aes-neonbs.h \
  src/blindsig-p1-params.h \
  src/blindsig-p2-params.h \
  src/blindsig.h \
