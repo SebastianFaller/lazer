@@ -1,9 +1,29 @@
-CFLAGS_FALCON_AMD64 = -DFALCON_FPNATIVE -DFALCON_AVX2 -DFALCON_FMA
+# target architecture: x86_64 uses AVX2/AVX-512/AES-NI code paths,
+# everything else (e.g. aarch64 on Raspberry Pi 4) uses portable code.
+# PORTABLE=1 forces the portable code paths on x86_64 (for testing).
+ARCH := $(shell uname -m)
+ifeq ($(ARCH),x86_64)
+ifneq ($(PORTABLE),1)
+X86_NATIVE = 1
+endif
+endif
+
+# target cpu flags, e.g. MARCH="-mcpu=cortex-a72" when cross-compiling
+# for a Raspberry Pi 4
+MARCH ?= -march=native -mtune=native
+
+ifdef X86_NATIVE
+CFLAGS_FALCON = -DFALCON_FPNATIVE -DFALCON_AVX2 -DFALCON_FMA
+else
+CFLAGS_FALCON = -DFALCON_FPNATIVE
+endif
 CFLAGS_WARN = -Wall -Wextra
-CFLAGS_DEFAULT = $(CFLAGS_WARN) -O3 -g -march=native -mtune=native\
- -fomit-frame-pointer
+CFLAGS_DEFAULT = $(CFLAGS_WARN) -O3 -g $(MARCH) -fomit-frame-pointer
 CFLAGS_DEBUG = $(CFLAGS_WARN) -Og -ggdb3
 ADD_CPPFLAGS = -DNDEBUG
+ifeq ($(PORTABLE),1)
+ADD_CPPFLAGS += -DLAZER_PORTABLE
+endif
 
 CPPFLAGS += $(ADD_CPPFLAGS)
 LIBS = -lm $(HEXL_DIR)/build/hexl/lib64/libhexl.a -lstdc++
@@ -17,7 +37,7 @@ buildstr = debug
 CFLAGS = $(CFLAGS_DEBUG)
 else
 buildstr = default
-CFLAGS = $(CFLAGS_DEFAULT) $(CFLAGS_FALCON_AMD64) # XXX
+CFLAGS = $(CFLAGS_DEFAULT) $(CFLAGS_FALCON)
 endif
 endif
 
@@ -173,11 +193,23 @@ $(FALCON_DIR)/vrfy_shared.o: $(FALCON_DIR)/vrfy.c $(FALCON_DIR)/config.h $(FALCO
 HEXL_SUBDIR = hexl-development
 HEXL_DIR = $(THIRD_PARTY_DIR)/$(HEXL_SUBDIR)
 HEXL_ZIP = $(HEXL_DIR).zip
+# extra cmake flags, e.g. -DCMAKE_TOOLCHAIN_FILE=... when cross-compiling
+HEXL_CMAKE_FLAGS ?=
 
+ifdef X86_NATIVE
 $(HEXL_DIR): $(HEXL_ZIP)
 	cd $(THIRD_PARTY_DIR) && unzip $(HEXL_SUBDIR).zip
 	cd $(HEXL_DIR) && cmake -S . -B build -DHEXL_BENCHMARK=OFF -DHEXL_TESTING=OFF
 	cd $(HEXL_DIR) && cmake --build build
+else
+# non-x86: src/hexl.patch makes HEXL build without x86 cpu_features and
+# uses its native (non-AVX-512) kernels
+$(HEXL_DIR): $(HEXL_ZIP) src/hexl.patch
+	cd $(THIRD_PARTY_DIR) && unzip $(HEXL_SUBDIR).zip
+	patch -d $(HEXL_DIR) -p1 < src/hexl.patch
+	cd $(HEXL_DIR) && cmake -S . -B build -DHEXL_BENCHMARK=OFF -DHEXL_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib64 $(HEXL_CMAKE_FLAGS)
+	cd $(HEXL_DIR) && cmake --build build
+endif
 #	cd $(HEXL_DIR) && cmake -S . -B build -DHEXL_SHARED_LIB=ON
 #	cd $(HEXL_DIR) && cmake --build build
 
@@ -255,6 +287,7 @@ LABRADOR_SRC = \
 	$(LABRADOR_DIR)/labrados_python.c \
 	$(LABRADOR_DIR)/timing.c
 
+ifdef X86_NATIVE
 liblabrador32.so: $(LABRADOR_SRC) $(LABRADOR_INC)
 	$(CC) $(LABRADOR_CFLAGS) -I$(LABRADOR_DIR) -DLOGQ=32 -shared -fvisibility=hidden -fPIC -o liblabrador32.so $(LABRADOR_SRC) $(LABRADOR_LIBS)
 
@@ -263,6 +296,12 @@ liblabrador36.so: $(LABRADOR_SRC) $(LABRADOR_INC)
 
 liblabrador38.so: $(LABRADOR_SRC) $(LABRADOR_INC)
 	$(CC) $(LABRADOR_CFLAGS) -I$(LABRADOR_DIR) -DLOGQ=38 -shared -fvisibility=hidden -fPIC -o liblabrador38.so $(LABRADOR_SRC) $(LABRADOR_LIBS)
+else
+# the LaBRADOR backend is AVX-512 code: not built on other architectures
+# (setup.py treats it as optional; the Python bindings are built without it)
+liblabrador32.so liblabrador36.so liblabrador38.so:
+	@echo "$@: LaBRADOR is only built natively on x86-64 (AVX-512)" >&2; exit 1
+endif
 
 
 #### lib lazer
@@ -273,6 +312,7 @@ LIBSOURCES = \
  src/aes256ctr.h \
  src/aes256ctr.c \
  src/aes256ctr-amd64.c \
+ src/aes-ct64.h \
  src/blindsig-p1-params.h \
  src/blindsig-p2-params.h \
  src/blindsig.h \
@@ -397,6 +437,12 @@ lazer.h: src/lazer-in1.h src/lazer-in2.h src/moduli.h config.h
 	echo "#ifndef LAZER_CONFIG_H" >> lazer.h
 	echo "#define LAZER_CONFIG_H" >> lazer.h
 	echo "" >> lazer.h
+ifeq ($(PORTABLE),1)
+	echo "#ifndef LAZER_PORTABLE" >> lazer.h
+	echo "#define LAZER_PORTABLE" >> lazer.h
+	echo "#endif" >> lazer.h
+	echo "" >> lazer.h
+endif
 	cat config.h >> lazer.h
 	echo "" >> lazer.h
 	echo "#endif" >> lazer.h
