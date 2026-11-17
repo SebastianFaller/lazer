@@ -5,7 +5,7 @@ lazer and its LNP proofs build and run fast on 64-bit ARM. It was tested on
 a Raspberry Pi 4 (Cortex-A72, no ARMv8 crypto extensions) and in Termux on an
 Android phone (Galaxy A34 5G: Cortex-A78/A55).
 
-1. **Port** (R. Polig): on non-x86 CPUs, lazer uses its portable code paths:
+1. **Port**: on non-x86 CPUs, lazer uses its portable code paths:
    - a constant-time bitsliced AES instead of AES-NI;
    - Falcon without AVX2;
    - HEXL's native kernels.
